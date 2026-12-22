@@ -1,16 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Dosya Tarih Düzenleyici
------------------------
+Dosya Tarih Düzenleyici (v2)
+----------------------------
 Windows için: Seçtiğiniz PDF/Excel/Word/PowerPoint dosyalarının
-oluşturma, değiştirme ve erişim tarihlerini istediğiniz tarihe ayarlar.
+oluşturma, değiştirme ve erişim tarihlerini BİRBİRİNDEN BAĞIMSIZ
+olarak istediğiniz tarihlere ayarlar.
 
-Bu betiği .exe yapmak için (Windows'ta, Python kurulu bir makinede):
-    pip install pyinstaller
-    pyinstaller --onefile --noconsole --name DosyaTarihDuzenleyici dosya_tarih_duzenleyici.py
-
-Oluşan exe, dist/ klasöründe çıkar. Tek dosya halinde, "portable" olarak
-istediğiniz klasöre kopyalayıp çalıştırabilirsiniz.
+Bu betiği .exe yapmak için (GitHub Actions ile, önceki build.yml dosyası
+kullanılabilir): dosyayı aynı isimle (dosya_tarih_duzenleyici.py) repoya
+tekrar yükleyip commit etmeniz yeterli, workflow otomatik yeniden derler.
 """
 
 import sys
@@ -25,13 +23,11 @@ if IS_WINDOWS:
     import ctypes
     from ctypes import wintypes
 
-    GENERIC_WRITE = 0x40000000
     FILE_SHARE_READ = 0x00000001
     FILE_SHARE_WRITE = 0x00000002
     OPEN_EXISTING = 3
     FILE_ATTRIBUTE_NORMAL = 0x80
     FILE_WRITE_ATTRIBUTES = 0x100
-    FILE_FLAG_BACKUP_SEMANTICS = 0x02000000  # klasörler için de gerekebilir
 
     EPOCH_DIFF_100NS = 116444736000000000  # 1601 -> 1970 farkı (100ns birim)
 
@@ -73,6 +69,62 @@ if IS_WINDOWS:
             ctypes.windll.kernel32.CloseHandle(handle)
 
 
+class TarihSecici(ttk.LabelFrame):
+    """Açma/kapama kutucuklu, kendi gün/ay/yıl/saat alanlarına sahip bir tarih bloğu."""
+
+    def __init__(self, parent, baslik, varsayilan_acik=True):
+        super().__init__(parent, text=baslik)
+
+        simdi = datetime.datetime.now()
+
+        self.aktif_var = tk.BooleanVar(value=varsayilan_acik)
+        ttk.Checkbutton(
+            self, text="Bu tarihi değiştir", variable=self.aktif_var
+        ).pack(anchor="w", padx=8, pady=(4, 2))
+
+        satir = ttk.Frame(self)
+        satir.pack(fill="x", padx=8, pady=(0, 8))
+
+        ttk.Label(satir, text="Gün:").pack(side="left")
+        self.gun_var = tk.StringVar(value=f"{simdi.day:02d}")
+        ttk.Entry(satir, textvariable=self.gun_var, width=4).pack(side="left", padx=(2, 8))
+
+        ttk.Label(satir, text="Ay:").pack(side="left")
+        self.ay_var = tk.StringVar(value=f"{simdi.month:02d}")
+        ttk.Entry(satir, textvariable=self.ay_var, width=4).pack(side="left", padx=(2, 8))
+
+        ttk.Label(satir, text="Yıl:").pack(side="left")
+        self.yil_var = tk.StringVar(value=f"{simdi.year}")
+        ttk.Entry(satir, textvariable=self.yil_var, width=6).pack(side="left", padx=(2, 8))
+
+        ttk.Label(satir, text="Saat:").pack(side="left")
+        self.saat_var = tk.StringVar(value=f"{simdi.hour:02d}")
+        ttk.Entry(satir, textvariable=self.saat_var, width=4).pack(side="left", padx=(2, 8))
+
+        ttk.Label(satir, text="Dk:").pack(side="left")
+        self.dakika_var = tk.StringVar(value=f"{simdi.minute:02d}")
+        ttk.Entry(satir, textvariable=self.dakika_var, width=4).pack(side="left", padx=(2, 8))
+
+        ttk.Label(satir, text="Sn:").pack(side="left")
+        self.saniye_var = tk.StringVar(value=f"{simdi.second:02d}")
+        ttk.Entry(satir, textvariable=self.saniye_var, width=4).pack(side="left")
+
+    def aktif_mi(self):
+        return self.aktif_var.get()
+
+    def tarihi_al(self):
+        """Aktifse datetime döner, değilse None. Hatalıysa ValueError fırlatır."""
+        if not self.aktif_mi():
+            return None
+        gun = int(self.gun_var.get())
+        ay = int(self.ay_var.get())
+        yil = int(self.yil_var.get())
+        saat = int(self.saat_var.get())
+        dakika = int(self.dakika_var.get())
+        saniye = int(self.saniye_var.get())
+        return datetime.datetime(yil, ay, gun, saat, dakika, saniye)
+
+
 class DosyaTarihApp(tk.Tk):
     FILTRE = [
         ("Desteklenen dosyalar",
@@ -87,7 +139,7 @@ class DosyaTarihApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Dosya Tarih Düzenleyici")
-        self.geometry("620x480")
+        self.geometry("640x620")
         self.resizable(False, False)
 
         self.secili_dosyalar = []
@@ -97,7 +149,7 @@ class DosyaTarihApp(tk.Tk):
         if not IS_WINDOWS:
             messagebox.showwarning(
                 "Uyarı",
-                "Bu araç oluşturma tarihini yalnızca Windows'ta değiştirebilir.\n"
+                "Bu araç tarihleri yalnızca Windows'ta değiştirebilir.\n"
                 "Şu an Windows dışında çalışıyor, sadece deneme amaçlı görüntülenir."
             )
 
@@ -111,57 +163,24 @@ class DosyaTarihApp(tk.Tk):
         ttk.Button(ust_cerceve, text="Listeyi Temizle", command=self.listeyi_temizle).pack(side="left", padx=6)
 
         liste_cerceve = ttk.Frame(self)
-        liste_cerceve.pack(fill="both", expand=True, **pad)
+        liste_cerceve.pack(fill="both", expand=False, **pad)
 
-        self.dosya_listesi = tk.Listbox(liste_cerceve, selectmode="extended")
+        self.dosya_listesi = tk.Listbox(liste_cerceve, selectmode="extended", height=8)
         self.dosya_listesi.pack(side="left", fill="both", expand=True)
 
         scrollbar = ttk.Scrollbar(liste_cerceve, orient="vertical", command=self.dosya_listesi.yview)
         scrollbar.pack(side="right", fill="y")
         self.dosya_listesi.config(yscrollcommand=scrollbar.set)
 
-        tarih_cerceve = ttk.LabelFrame(self, text="Ayarlanacak Tarih / Saat")
-        tarih_cerceve.pack(fill="x", **pad)
+        # Her tarih türü için ayrı, bağımsız tarih seçici bloğu
+        self.olusturma_secici = TarihSecici(self, "Oluşturma Tarihi", varsayilan_acik=True)
+        self.olusturma_secici.pack(fill="x", **pad)
 
-        simdi = datetime.datetime.now()
+        self.degistirme_secici = TarihSecici(self, "Değiştirme Tarihi", varsayilan_acik=True)
+        self.degistirme_secici.pack(fill="x", **pad)
 
-        satir1 = ttk.Frame(tarih_cerceve)
-        satir1.pack(fill="x", padx=8, pady=6)
-
-        ttk.Label(satir1, text="Gün:").pack(side="left")
-        self.gun_var = tk.StringVar(value=f"{simdi.day:02d}")
-        ttk.Entry(satir1, textvariable=self.gun_var, width=4).pack(side="left", padx=(2, 10))
-
-        ttk.Label(satir1, text="Ay:").pack(side="left")
-        self.ay_var = tk.StringVar(value=f"{simdi.month:02d}")
-        ttk.Entry(satir1, textvariable=self.ay_var, width=4).pack(side="left", padx=(2, 10))
-
-        ttk.Label(satir1, text="Yıl:").pack(side="left")
-        self.yil_var = tk.StringVar(value=f"{simdi.year}")
-        ttk.Entry(satir1, textvariable=self.yil_var, width=6).pack(side="left", padx=(2, 10))
-
-        ttk.Label(satir1, text="Saat:").pack(side="left")
-        self.saat_var = tk.StringVar(value=f"{simdi.hour:02d}")
-        ttk.Entry(satir1, textvariable=self.saat_var, width=4).pack(side="left", padx=(2, 10))
-
-        ttk.Label(satir1, text="Dakika:").pack(side="left")
-        self.dakika_var = tk.StringVar(value=f"{simdi.minute:02d}")
-        ttk.Entry(satir1, textvariable=self.dakika_var, width=4).pack(side="left", padx=(2, 10))
-
-        ttk.Label(satir1, text="Saniye:").pack(side="left")
-        self.saniye_var = tk.StringVar(value=f"{simdi.second:02d}")
-        ttk.Entry(satir1, textvariable=self.saniye_var, width=4).pack(side="left")
-
-        secenek_cerceve = ttk.Frame(tarih_cerceve)
-        secenek_cerceve.pack(fill="x", padx=8, pady=(0, 8))
-
-        self.olusturma_var = tk.BooleanVar(value=True)
-        self.degistirme_var = tk.BooleanVar(value=True)
-        self.erisim_var = tk.BooleanVar(value=True)
-
-        ttk.Checkbutton(secenek_cerceve, text="Oluşturma Tarihi", variable=self.olusturma_var).pack(side="left", padx=(0, 15))
-        ttk.Checkbutton(secenek_cerceve, text="Değiştirme Tarihi", variable=self.degistirme_var).pack(side="left", padx=(0, 15))
-        ttk.Checkbutton(secenek_cerceve, text="Erişim Tarihi", variable=self.erisim_var).pack(side="left")
+        self.erisim_secici = TarihSecici(self, "Erişim Tarihi", varsayilan_acik=False)
+        self.erisim_secici.pack(fill="x", **pad)
 
         alt_cerceve = ttk.Frame(self)
         alt_cerceve.pack(fill="x", **pad)
@@ -187,19 +206,6 @@ class DosyaTarihApp(tk.Tk):
         self.dosya_listesi.delete(0, "end")
         self.durum_etiketi.config(text="Liste temizlendi.")
 
-    def _hedef_tarihi_al(self):
-        try:
-            gun = int(self.gun_var.get())
-            ay = int(self.ay_var.get())
-            yil = int(self.yil_var.get())
-            saat = int(self.saat_var.get())
-            dakika = int(self.dakika_var.get())
-            saniye = int(self.saniye_var.get())
-            return datetime.datetime(yil, ay, gun, saat, dakika, saniye)
-        except ValueError:
-            messagebox.showerror("Hatalı Tarih", "Lütfen geçerli bir tarih/saat girin.")
-            return None
-
     def tarihleri_uygula(self):
         if not self.secili_dosyalar:
             messagebox.showwarning("Dosya Yok", "Önce en az bir dosya seçin.")
@@ -209,13 +215,17 @@ class DosyaTarihApp(tk.Tk):
             messagebox.showerror("Desteklenmiyor", "Bu işlem yalnızca Windows'ta yapılabilir.")
             return
 
-        hedef_tarih = self._hedef_tarihi_al()
-        if hedef_tarih is None:
+        try:
+            creation = self.olusturma_secici.tarihi_al()
+            modified = self.degistirme_secici.tarihi_al()
+            access = self.erisim_secici.tarihi_al()
+        except ValueError:
+            messagebox.showerror("Hatalı Tarih", "Lütfen tüm aktif tarih alanlarına geçerli değerler girin.")
             return
 
-        creation = hedef_tarih if self.olusturma_var.get() else None
-        modified = hedef_tarih if self.degistirme_var.get() else None
-        access = hedef_tarih if self.erisim_var.get() else None
+        if creation is None and modified is None and access is None:
+            messagebox.showwarning("Hiçbir Tarih Seçilmedi", "En az bir tarih türünü aktif edin.")
+            return
 
         basarili = 0
         hatalar = []
