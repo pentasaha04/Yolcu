@@ -1,0 +1,28 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Gerekli paketleri kur
+        run: pip install pyinstaller
+
+      - name: EXE olustur
+        run: pyinstaller --onefile --noconsole --name DosyaTarihDuzenleyici dosya_tarih_duzenleyici.py
+
+      - name: Sonucu yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: DosyaTarihDuzenleyici
+          path: dist/DosyaTarihDuzenleyici.exe
